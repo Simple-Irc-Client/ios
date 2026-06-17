@@ -1,0 +1,36 @@
+{
+  "name": "simple-irc-client-ios",
+  "productName": "simple-irc-client-ios",
+  "version": "0.1.0",
+  "description": "Simple Irc Client for iOS",
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri",
+    "core:build": "pnpm --dir ../core install --ignore-workspace && pnpm --dir ../core build",
+    "ios:init": "tauri ios init",
+    "ios:dev": "tauri ios dev",
+    "ios:build": "tauri ios build"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Simple-Irc-Client/ios.git"
+  },
+  "author": {
+    "name": "Piotr Luczko",
+    "email": "piotr.luczko@gmail.com"
+  },
+  "license": "AGPL-3.0-or-later",
+  "packageManager": "pnpm@11.5.0",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.11.0",
+    "@tauri-apps/plugin-clipboard-manager": "^2.3.2",
+    "@tauri-apps/plugin-notification": "^2.3.1",
+    "@tauri-apps/plugin-opener": "^2.5.4"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.11.1"
+  }
+}

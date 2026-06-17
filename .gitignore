@@ -1,0 +1,19 @@
+# Rust
+/src-tauri/target/
+
+# Tauri-generated capability schemas (regenerated each build). The Xcode
+# project under gen/apple IS tracked once we customize the Info.plist /
+# entitlements / icons.
+/src-tauri/gen/schemas/
+
+# Node
+node_modules/
+
+# Local env / secrets
+.env
+.env.*
+
+# iOS signing artifacts
+*.mobileprovision
+*.p12
+*.certSigningRequest
