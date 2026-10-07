@@ -33,3 +33,25 @@ pnpm run ios:init        # one-time: generate src-tauri/gen/apple (Xcode project
 pnpm run ios:dev         # run on simulator/device
 pnpm run ios:build       # release build / archive
 ```
+
+## Continuous integration (no Mac required)
+
+You don't need a physical Mac: `.github/workflows/release-ios.yml` builds a
+signed `.ipa` on a GitHub-hosted **macOS** runner (Xcode + CocoaPods
+preinstalled) and uploads it to App Store Connect / TestFlight. It triggers on
+`v*` tags and via **workflow_dispatch**, mirroring the desktop release workflow.
+
+The only remaining requirement is Apple **code-signing** material, stored as
+repository secrets. Reused from the desktop workflow: `SIC_PAT`,
+`VITE_SENTRY_DSN`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID`, `APPLE_API_KEY_P8`.
+Add these iOS-specific ones once:
+
+| Secret | What |
+|--------|------|
+| `APPLE_DEVELOPMENT_TEAM`   | 10-char Apple Developer Team ID |
+| `IOS_CERTIFICATE`          | base64 of the *Apple Distribution* cert (`.p12`) |
+| `IOS_CERTIFICATE_PASSWORD` | password set when exporting that `.p12` |
+| `IOS_MOBILE_PROVISION`     | base64 of the App Store provisioning profile (`.mobileprovision`) for `com.simpleircclient.ios` |
+
+Creating the distribution certificate and provisioning profile requires a paid
+Apple Developer account; that account — not the Mac — is the real gate.

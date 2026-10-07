@@ -1,0 +1,146 @@
+name: Release iOS
+
+# Builds a signed iOS .ipa on a GitHub-hosted macOS runner (Xcode + CocoaPods
+# preinstalled) and uploads it to App Store Connect / TestFlight. This removes
+# the "needs a physical Mac" gate — the only remaining requirement is Apple
+# code-signing material, supplied as repository secrets.
+#
+# Required secrets
+#   Reused from the desktop release workflow:
+#     SIC_PAT             PAT that can read the private core / network-rs repos
+#     VITE_SENTRY_DSN     (optional) renderer Sentry DSN
+#     APPLE_API_KEY_ID    App Store Connect API key id   (for the upload step)
+#     APPLE_API_ISSUER_ID App Store Connect issuer id     (for the upload step)
+#     APPLE_API_KEY_P8    base64 of the App Store Connect AuthKey_*.p8
+#   New, iOS-specific (create these once):
+#     APPLE_DEVELOPMENT_TEAM  10-char Apple Developer Team ID
+#     IOS_CERTIFICATE         base64 of the "Apple Distribution" cert (.p12)
+#     IOS_CERTIFICATE_PASSWORD password set when exporting that .p12
+#     IOS_MOBILE_PROVISION    base64 of the App Store provisioning profile
+#                             (.mobileprovision) for app id com.simpleircclient.ios
+#
+# `tauri ios build` reads IOS_CERTIFICATE / IOS_CERTIFICATE_PASSWORD /
+# IOS_MOBILE_PROVISION / APPLE_DEVELOPMENT_TEAM itself and configures signing —
+# no manual `security import` keychain dance needed.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout ios
+        uses: actions/checkout@v7
+        with:
+          path: ios
+
+      - name: Checkout core
+        uses: actions/checkout@v7
+        with:
+          repository: Simple-Irc-Client/core
+          token: ${{ secrets.SIC_PAT }}
+          path: core
+
+      - name: Checkout network-rs
+        uses: actions/checkout@v7
+        with:
+          repository: Simple-Irc-Client/network-rs
+          token: ${{ secrets.SIC_PAT }}
+          path: network-rs
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            ios/pnpm-lock.yaml
+            core/pnpm-lock.yaml
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            ios/src-tauri -> target
+            network-rs -> target
+
+      - name: Install core dependencies
+        working-directory: core
+        run: pnpm install --frozen-lockfile
+
+      - name: Build renderer (core/dist)
+        working-directory: core
+        env:
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+        run: pnpm build
+
+      - name: Install ios dependencies
+        working-directory: ios
+        run: pnpm install --frozen-lockfile
+
+      - name: Initialize Xcode project (gen/apple)
+        working-directory: ios
+        env:
+          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
+        run: pnpm tauri ios init
+
+      - name: Build signed IPA
+        working-directory: ios
+        env:
+          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
+        run: pnpm tauri ios build --export-method app-store-connect
+
+      - name: Stage App Store Connect API key
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+        run: |
+          mkdir -p ~/private_keys
+          printf '%s' "$APPLE_API_KEY_P8" | base64 --decode \
+            > ~/private_keys/AuthKey_${APPLE_API_KEY_ID}.p8
+
+      - name: Upload to App Store Connect (TestFlight)
+        working-directory: ios
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          IPA=$(ls src-tauri/gen/apple/build/arm64/*.ipa | head -n1)
+          echo "Uploading $IPA"
+          xcrun altool --upload-app --type ios \
+            --file "$IPA" \
+            --apiKey "$APPLE_API_KEY_ID" \
+            --apiIssuer "$APPLE_API_ISSUER_ID"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-ipa
+          path: ios/src-tauri/gen/apple/build/arm64/*.ipa
+          if-no-files-found: error
+          retention-days: 7
